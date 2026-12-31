@@ -130,7 +130,9 @@ public class IslandService extends NotificationListenerService {
         camera.registerAvailabilityCallback(cameraWatch, handler);
         camera.registerTorchCallback(torchWatch, handler);
         audio.registerAudioRecordingCallback(micWatch, handler);
-        build();
+
+        // layout সম্পন্ন হওয়ার পর cutout ইনফরমেশন পাওয়ার জন্য একটু দেরিতে build
+        root.post(() -> build());
         handler.post(tick);
     }
 
@@ -153,17 +155,64 @@ public class IslandService extends NotificationListenerService {
         return t;
     }
 
+    /**
+     * ক্যামেরা গর্তের উপরের নিরাপদ উচ্চতা (px) বের করে।
+     */
+    private int cutoutTopPx() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && root != null) {
+            WindowInsets wi = root.getRootWindowInsets();
+            if (wi != null) {
+                DisplayCutout dc = wi.getDisplayCutout();
+                if (dc != null) return dc.getSafeInsetTop();
+            }
+        }
+        return 0;
+    }
+
     private WindowManager.LayoutParams params() {
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(
                 open ? dp(330) : -2, -2,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
+
+        // ক্যামেরা গর্তের এলাকায় ঢোকার অনুমতি
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            p.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            if (Build.VERSION.SDK_INT >= 35) {
+                p.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            }
+        }
+
         p.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         p.x = dp(prefs.getInt("x", 0));
-        p.y = dp(prefs.getInt("y", 8));
+
+        // cutoutTop বের করে ডিফল্ট Y ঠিক করা
+        int cutoutTop = cutoutTopPx();
+
+        // ডিফল্ট: ক্যামেরা গর্তের ঠিক মাঝ বরাবর (উপরের অর্ধেকটায়)
+        int defaultYpx = -(cutoutTop / 2);
+
+        // prefs-এ "y" থাকলে সেটাই (dp-তে সেভ করা), নাহলে ডিফল্ট
+        if (prefs.contains("y")) {
+            p.y = dp(prefs.getInt("y", 0));
+        } else {
+            p.y = defaultYpx;
+        }
+
+        // যদি স্লাইডার এখনো নেগেটিভ না দেয়, তাহলে cutoutTop-এর চেয়ে কম হলে
+        // জোর করে উপরে ঠেলে দাও (ক্যামেরার সাথে মেলাতে)
+        if (p.y > 0 && cutoutTop > 0) {
+            // ইউজার যদি positive Y দেয়, তবে সেটা cutout-এর নিচে যাবে
+            // কিন্তু ক্যামেরার সাথে মেলাতে চাইলে উপরে ঠেলে দিন
+            p.y = Math.max(p.y, -cutoutTop / 2);
+        }
+
         return p;
     }
 
@@ -253,7 +302,9 @@ public class IslandService extends NotificationListenerService {
             });
         }
         refresh();
-        wm.updateViewLayout(root, params());
+        if (wm != null && root != null) {
+            wm.updateViewLayout(root, params());
+        }
     }
 
     private LinearLayout row() {
