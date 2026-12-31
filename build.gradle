@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' version '8.5.2' }
+
+android {
+    namespace 'com.example.cc'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.hridoy.island'
+        minSdk 26
+        targetSdk 33
+        versionCode 1
+        versionName '1.0'
+    }
+}
